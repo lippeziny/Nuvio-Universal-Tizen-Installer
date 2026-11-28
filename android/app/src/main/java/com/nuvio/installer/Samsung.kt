@@ -240,9 +240,9 @@ class Samsung(
             findInstalled(t, candidates(listOf(metadata["packageId"], metadata["appId"])))
         } catch (error: Exception) {
             emit("info", "Samsung install verification could not read the installed app list: ${errorMessage(error)}")
-            throw InstallerError("The Samsung install command finished, but the installer could not verify that Nuvio TV is installed on the TV. " +
+            throw InstallerError("The Samsung install command finished, but the installer could not verify that " + metadata["appId"].orEmpty().ifEmpty { "the application" } + " is installed on the TV. " +
                 "Retry the install, or install the WGT with Tizen Studio/sdb using vd_appinstall.")
-        } ?: throw InstallerError("The Samsung install command finished but Nuvio TV is not installed on the TV. " +
+        } ?: throw InstallerError("The Samsung install command finished but " + metadata["appId"].orEmpty().ifEmpty { "the application" } + " is not installed on the TV. " +
             "The package was uploaded but not registered; retry the install, or install the WGT with Tizen Studio/sdb using vd_appinstall.")
         val installedVersion = app["app_version"].orEmpty().trim()
         val expected = metadata["version"].orEmpty().trim()
@@ -553,7 +553,7 @@ class Samsung(
         val metadata = metadata(packageFile)
         val installIds = candidates(listOf(metadata["packageId"], metadata["appId"]))
         if (installIds.isEmpty()) throw InstallerError("Unable to read the application id or package id from the Tizen package.")
-        val remote = "/home/owner/share/tmp/sdk_tools/nuvio-package.${metadata["extension"].orEmpty().ifEmpty { "wgt" }}"
+        val remote = "/home/owner/share/tmp/sdk_tools/installer-package.${metadata["extension"].orEmpty().ifEmpty { "wgt" }}"
         emit("info", "Detected package id: ${metadata["packageId"].orEmpty()}")
         metadata["appId"]?.takeIf { it.isNotEmpty() }?.let { emit("info", "Detected application id: $it") }
 
@@ -678,6 +678,73 @@ class Samsung(
         }
     }
 
+    /** Install a third-party WGT without applying Nuvio TV's private service-layout checks. */
+    private suspend fun installUniversalWgt(t: SamsungTransport, packageFile: File, options: Map<String, Any?>) {
+        if (!packageFile.isFile || !packageFile.canRead()) throw InstallerError("Select a readable WGT package.")
+        if (!packageFile.extension.equals("wgt", ignoreCase = true)) throw InstallerError("Universal mode accepts Samsung Tizen .wgt packages only.")
+        val metadata = metadata(packageFile)
+        val packageId = metadata["packageId"].orEmpty()
+        val appId = metadata["appId"].orEmpty()
+        if (!Regex("^[A-Za-z0-9]{10}$").matches(packageId)) {
+            throw InstallerError("Invalid WGT: config.xml must declare a 10-character Samsung package ID.")
+        }
+        if (!Regex("^[A-Za-z0-9]{10}\\.[A-Za-z0-9._-]+$").matches(appId) || !appId.startsWith("$packageId.")) {
+            throw InstallerError("Invalid WGT: config.xml must declare an application ID in the form PACKAGE_ID.ApplicationName.")
+        }
+        if (metadata["version"].orEmpty().isBlank()) throw InstallerError("Invalid WGT: config.xml does not declare an application version.")
+        emit("info", "Universal WGT mode: installing " + metadata["appId"].orEmpty() + " (" + metadata["version"].orEmpty() + ").")
+        emit("info", "Nuvio-specific EngineFS and PluginService requirements are disabled; Samsung package signing and TV compatibility checks remain enabled.")
+        val platformVersion = validatePlatformVersion(t, metadata["requiredVersion"].orEmpty())
+        val (duid, signingCandidates) = certificateCandidates(t, options, isTizenNeedingDeviceProfile(platformVersion))
+        if (signingCandidates.isEmpty()) throw InstallerError("No Samsung signing identity is available for this TV.")
+        var installError: Exception? = null
+        var lastSignedPackage: File? = null
+        var activeIdentity: Map<String, Any?>? = null
+        for ((index, candidate) in signingCandidates.withIndex()) {
+            val description = describe(candidate, index, signingCandidates.size)
+            emit("info", "Signing third-party WGT with $description.")
+            pushDeviceProfile(t, candidate.config, platformVersion)
+            val signed = try {
+                resign(packageFile, candidate.config)
+            } catch (error: Exception) {
+                if (index + 1 < signingCandidates.size) {
+                    emit("info", "Could not use $description; trying another saved identity. " + errorMessage(error))
+                    continue
+                }
+                throw error
+            }
+            lastSignedPackage = signed
+            activeIdentity = candidate.config
+            try {
+                val installed = installPackage(t, signed)
+                markSuccessful(t, duid, candidate.config, installed)
+                installError = null
+                break
+            } catch (error: Exception) {
+                installError = error
+                if (isCertificateRejection(error) && index + 1 < signingCandidates.size) {
+                    emit("info", "Samsung rejected $description; retrying with another identity for this TV.")
+                    continue
+                }
+                break
+            }
+        }
+        installError?.let { error ->
+            if (isPlatformIncompatibility(error) || isCertificateRejection(error)) throw error
+            emit("info", "Direct installation failed; retrying through the SDB-compatible fallback.")
+            t.close()
+            val signed = lastSignedPackage ?: throw error
+            val fallback = connectTransport(t.target)
+            try {
+                val installed = sdbInstall(fallback, signed)
+                markSuccessful(fallback, duid, activeIdentity ?: emptyMap(), installed)
+            } finally {
+                fallback.close()
+            }
+        }
+        emit("success", "Universal WGT installation completed for " + metadata["appId"].orEmpty() + ".")
+    }
+
     suspend fun run(action: String, options: Map<String, Any?>) {
         val ip = requireValue(options["ip"].str(), "IP Samsung TV")
         val t = connectTransport(ip)
@@ -692,6 +759,10 @@ class Samsung(
             }
 
             val packagePathOption = options["packagePath"].str()
+            if (action == "install" && options["universalWgt"] == true) {
+                installUniversalWgt(t, File(requireValue(packagePathOption, "WGT package file")), options)
+                return
+            }
             val packageFile = if (packagePathOption.isEmpty()) Releases.resolveAsset(config, emit, "tizen", options["releaseId"].str()) else File(packagePathOption)
             val prepared = prepare(t, packageFile, options)
             val duid = prepared.duid
