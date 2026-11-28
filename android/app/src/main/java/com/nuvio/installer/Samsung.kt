@@ -683,6 +683,7 @@ class Samsung(
         if (!packageFile.isFile || !packageFile.canRead()) throw InstallerError("Select a readable WGT package.")
         if (!packageFile.extension.equals("wgt", ignoreCase = true)) throw InstallerError("Universal mode accepts Samsung Tizen .wgt packages only.")
         val metadata = metadata(packageFile)
+        if (metadata["extension"] != "wgt") throw InstallerError("The selected file is not a Samsung TV WGT package with config.xml.")
         val packageId = metadata["packageId"].orEmpty()
         val appId = metadata["appId"].orEmpty()
         if (!Regex("^[A-Za-z0-9]{10}$").matches(packageId)) {
