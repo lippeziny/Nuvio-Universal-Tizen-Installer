@@ -78,7 +78,8 @@ object WgtCatalog {
 
     fun download(emit: Emit, url: String, requestedName: String): String {
         val uri = try { URI(url) } catch (_: Exception) { throw InstallerError("Invalid WGT download URL.") }
-        if (uri.scheme != "https" || uri.host?.lowercase() !in allowedDownloadHosts) {
+        val host = uri.host?.lowercase().orEmpty()
+        if (uri.scheme != "https" || host !in allowedDownloadHosts) {
             throw InstallerError("For security, WGT downloads must come from GitHub release assets over HTTPS.")
         }
         val name = requestedName.substringAfterLast('/').substringAfterLast('\\')
