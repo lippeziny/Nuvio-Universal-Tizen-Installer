@@ -38,40 +38,127 @@ class SamsungAuthServer(private val emit: Emit = { _, _ -> }) {
             return query(value).takeIf { it.isNotEmpty() }
         }
 
-        fun hasAccessInfo(info: Map<String, String>?) = !(info?.get("access_token") ?: info?.get("accessToken")).isNullOrEmpty()
+        fun hasAccessInfo(info: Map<String, String>?): Boolean {
+            val token = info?.get("access_token") ?: info?.get("accessToken")
+            val userId = info?.get("userId") ?: info?.get("user_id")
+            return !token.isNullOrBlank() && !userId.isNullOrBlank()
+        }
 
         fun extract(target: String, body: String): Map<String, String>? {
             val q = query(target.substringAfter('?', ""))
-            parseAccessInfo(q["code"] ?: q["accessInfo"])?.let { return it }
-            if (!(q["access_token"] ?: q["accessToken"]).isNullOrEmpty()) return q
+            parseAccessInfo(q["code"] ?: q["accessInfo"])?.takeIf(::hasAccessInfo)?.let { return it }
+            if (hasAccessInfo(q)) return q
+
+            // TizenBrew sends the Samsung JSON in a URL-encoded form field named "code".
             val form = query(body)
-            return parseAccessInfo(form["code"] ?: form["accessInfo"]) ?: form
+            parseAccessInfo(form["code"] ?: form["accessInfo"])?.takeIf(::hasAccessInfo)?.let { return it }
+            if (hasAccessInfo(form)) return form
+
+            // Some providers may return the access object directly as JSON.
+            return parseAccessInfo(body)?.takeIf(::hasAccessInfo)
         }
 
-        fun page(done: Boolean): String = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nuvio Samsung Login</title>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+        fun page(done: Boolean): String = """<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Nuvio · Autorização Samsung</title>
 <style>
-:root { color-scheme: dark; --bg: #0d0d0d; --panel: rgba(24,24,24,0.72); --border: rgba(255,255,255,0.1); --text: #fff; --muted: #a8a8a8; --success: #34d399; }
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); background: radial-gradient(circle at 18% 12%, rgba(255,255,255,0.08), transparent 32%), radial-gradient(circle at 82% 78%, rgba(52,211,153,0.08), transparent 30%), var(--bg); display: grid; place-items: center; overflow: hidden; }
-main { position: relative; width: min(680px, calc(100vw - 40px)); padding: 42px; border: 1px solid var(--border); border-radius: 28px; background: linear-gradient(180deg, rgba(255,255,255,0.08), transparent 34%), var(--panel); box-shadow: 0 28px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.12); }
-.brand { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; margin-bottom: 34px; }
-.mark { width: 12px; height: 12px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 8px rgba(52,211,153,0.12), 0 0 34px rgba(52,211,153,0.46); }
-.status { display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid rgba(52,211,153,0.28); border-radius: 999px; color: var(--success); background: rgba(52,211,153,0.08); font-size: 13px; font-weight: 700; margin-bottom: 18px; }
-.pulse { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.4s ease-in-out infinite; }
-h1 { margin: 0; font-size: clamp(34px, 7vw, 58px); line-height: 0.95; letter-spacing: -0.055em; font-weight: 500; }
-p { margin: 20px 0 0; color: var(--muted); font-size: 17px; line-height: 1.6; }
-.rail { margin-top: 34px; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent); }
-.hint { margin-top: 22px; color: #d7d7d7; font-size: 14px; }
-@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.8); opacity: 0.35; } }
-</style></head><body><main>
-<div class="brand"><span class="mark"></span>Nuvio Installer</div>
-<div class="status"><span class="pulse"></span>${if (done) "Authorized" else "Waiting for Samsung"}</div>
-<h1>${if (done) "Samsung authorization complete" else "Samsung authorization in progress"}</h1>
-<p>${if (done) "You can close this window and return to the Nuvio installer. The process will continue automatically." else "Complete the Samsung login in the opened window. The Nuvio installer will receive authorization automatically."}</p>
-<div class="rail"></div>
-<div class="hint">${if (done) "Certificate generation is continuing in the app." else "Keep this page open until authorization finishes."}</div>
-</main></body></html>"""
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#151923;--line:#2a3140;--text:#f4f6fb;--muted:#a4adbd;--accent:#7c9cff;--good:#42d69b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 15% 5%,#1b2940 0,transparent 42%),var(--bg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+main{width:min(680px,100%);padding:clamp(24px,5vw,42px);border:1px solid var(--line);border-radius:24px;background:rgba(21,25,35,.96);box-shadow:0 24px 80px #0008}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:28px;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.mark{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 20px #7c9cffaa}
+.status{display:inline-flex;padding:6px 11px;border:1px solid #7c9cff55;border-radius:99px;background:#7c9cff12;color:#b9caff;font-size:13px;font-weight:700}
+.status.success{border-color:#42d69b66;background:#42d69b14;color:var(--good)}
+h1{margin:18px 0 12px;font-size:clamp(30px,6vw,46px);line-height:1.05;letter-spacing:-.04em}
+p{color:var(--muted);margin:12px 0}
+ol{padding-left:22px;color:var(--muted)}
+li{padding:3px 0}
+label{display:block;margin:24px 0 8px;font-weight:700}
+textarea{display:block;width:100%;min-height:190px;resize:vertical;padding:14px;border:1px solid var(--line);border-radius:12px;background:#0d1119;color:var(--text);font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;outline:none}
+textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px #7c9cff22}
+button{width:100%;margin-top:14px;padding:14px 18px;border:0;border-radius:12px;background:var(--accent);color:#101625;font-size:15px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+#message{min-height:24px;margin-top:14px;color:var(--muted);overflow-wrap:anywhere}
+.foot{margin-top:24px;padding-top:18px;border-top:1px solid var(--line);font-size:13px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><span class="mark"></span>Nuvio Universal Installer</div>
+<div id="status" class="status">\${if (done) "Autorização recebida" else "Aguardando os dados da Samsung"}</div>
+<h1 id="title">\${if (done) "Login Samsung concluído" else "Finalize a autorização Samsung"}</h1>
+<p id="intro">\${if (done) "Os dados foram recebidos. Volte ao aplicativo Nuvio; a criação do certificado continuará nele." else "Depois de entrar na sua conta Samsung, copie o JSON completo da resposta de autorização e cole no campo abaixo."}</p>
+<div id="instructions"\${if (done) " class=\\"hidden\\"" else ""}>
+<ol>
+<li>Conclua o login da Samsung na aba aberta.</li>
+<li>Copie todo o JSON de resposta que contém <strong>access_token</strong> e <strong>userId</strong>.</li>
+<li>Cole o JSON abaixo e toque em <strong>Enviar autorização</strong>.</li>
+</ol>
+<form id="auth-form">
+<label for="access-info">JSON de autorização Samsung</label>
+<textarea id="access-info" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{"access_token":"...","userId":"...","inputEmailID":"..."}' required></textarea>
+<button id="submit" type="submit">Enviar autorização</button>
+</form>
+</div>
+<p id="message" role="status" aria-live="polite"></p>
+<div class="foot">O JSON é processado localmente pelo instalador e não é exibido nos registros do aplicativo. Não compartilhe esse conteúdo com ninguém.</div>
+</main>
+<script>
+(function(){
+ const form=document.getElementById("auth-form");
+ if(!form)return;
+ const input=document.getElementById("access-info");
+ const button=document.getElementById("submit");
+ const message=document.getElementById("message");
+ const status=document.getElementById("status");
+ const title=document.getElementById("title");
+ const intro=document.getElementById("intro");
+ const instructions=document.getElementById("instructions");
+ form.addEventListener("submit",async function(event){
+  event.preventDefault();
+  const raw=input.value.trim();
+  if(!raw){message.textContent="Cole o JSON recebido da Samsung.";return;}
+  let data;
+  try{data=JSON.parse(raw);}catch(_){message.textContent="O conteúdo não é um JSON válido. Copie novamente a resposta completa.";return;}
+  if(!data||typeof data!=="object"||Array.isArray(data)){
+   message.textContent="A resposta precisa ser um objeto JSON.";return;
+  }
+  if(!(data.access_token||data.accessToken)||!(data.userId||data.user_id)){
+   message.textContent="O JSON precisa conter access_token (ou accessToken) e userId.";return;
+  }
+  button.disabled=true;
+  message.textContent="Enviando os dados ao Nuvio...";
+  try{
+   const payload=new URLSearchParams();
+   payload.set("code",JSON.stringify(data));
+   const response=await fetch("/",{
+    method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},
+    body:payload.toString()
+   });
+   const responseText=await response.text();
+   if(!response.ok)throw new Error(responseText||"O servidor local recusou os dados.");
+   status.textContent="Autorização recebida";
+   status.className="status success";
+   title.textContent="Login Samsung concluído";
+   intro.textContent="Os dados foram recebidos. Volte ao aplicativo Nuvio; a criação do certificado continuará nele.";
+   instructions.classList.add("hidden");
+   message.textContent="Tudo certo. Você já pode voltar ao aplicativo.";
+  }catch(error){
+   message.textContent="Não foi possível enviar: "+(error&&error.message?error.message:"erro desconhecido");
+   button.disabled=false;
+  }
+ });
+})();
+</script>
+</body>
+</html>"""
     }
 
     private val result = CompletableDeferred<Map<String, String>>()
@@ -215,7 +302,11 @@ p { margin: 20px 0 0; color: var(--muted); font-size: 17px; line-height: 1.6; }
                     }
                 }
                 val body = String(bodyBytes, Charsets.UTF_8)
-                val info = extract(target, if (method != "GET") body else "")
+                val info = when (method) {
+                    "GET" -> extract(target, "")
+                    "POST" -> extract(target, body)
+                    else -> null
+                }
                 val ok = hasAccessInfo(info)
                 val path = target.substringBefore('?').substringBefore('#')
                 val framing = if (transferEncoding.isNotBlank()) transferEncoding else "content-length"
@@ -225,25 +316,50 @@ p { margin: 20px 0 0; color: var(--muted); font-size: 17px; line-height: 1.6; }
                         " bytes, " + framing + ", content-type=" +
                         headers["content-type"].orEmpty().ifEmpty { "unspecified" } + ")."
                 )
-                if (!ok && method != "GET") {
-                    emit("warning", "Samsung callback arrived, but its response did not contain a recognized access token.")
+
+                val status: String
+                val contentType: String
+                val responseBody: ByteArray
+                when {
+                    method == "GET" -> {
+                        status = "200 OK"
+                        contentType = "text/html; charset=utf-8"
+                        responseBody = page(ok).toByteArray(Charsets.UTF_8)
+                    }
+                    method == "POST" && ok -> {
+                        status = "200 OK"
+                        contentType = "text/html; charset=utf-8"
+                        responseBody = page(true).toByteArray(Charsets.UTF_8)
+                    }
+                    method == "POST" -> {
+                        status = "400 Bad Request"
+                        contentType = "text/plain; charset=utf-8"
+                        responseBody = "JSON inválido: informe access_token e userId da resposta Samsung.".toByteArray(Charsets.UTF_8)
+                        emit("warning", "Samsung authorization form was submitted without a valid access token and userId.")
+                    }
+                    else -> {
+                        status = "405 Method Not Allowed"
+                        contentType = "text/plain; charset=utf-8"
+                        responseBody = "Method not allowed".toByteArray(Charsets.UTF_8)
+                    }
                 }
 
-                val html = page(ok || result.isCompleted).toByteArray(Charsets.UTF_8)
-                val status = if (method != "GET" && !ok) "400 Bad Request" else "200 OK"
                 client.getOutputStream().apply {
                     write(
                         ("HTTP/1.1 " + status + "\r\n" +
-                            "Content-Type: text/html; charset=utf-8\r\n" +
-                            "Content-Length: " + html.size + "\r\n" +
+                            "Content-Type: " + contentType + "\r\n" +
+                            "Content-Length: " + responseBody.size + "\r\n" +
                             "Cache-Control: no-store\r\n" +
                             "X-Content-Type-Options: nosniff\r\n" +
                             "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
                     )
-                    write(html)
+                    write(responseBody)
                     flush()
                 }
-                if (ok && info != null) result.complete(info)
+                if (ok && info != null) {
+                    result.complete(info)
+                    emit("success", "Samsung authorization data accepted. Returning to Nuvio to create the certificate.")
+                }
             }
         } catch (error: Exception) {
             emit("warning", "Could not process Samsung callback: " + errorMessage(error))
