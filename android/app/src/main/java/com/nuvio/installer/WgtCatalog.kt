@@ -90,13 +90,13 @@ object WgtCatalog {
         Http.downloadFile(emit, url, target, "Downloading $name")
         val entries = try { Zip.read(target) } catch (error: Exception) {
             target.delete()
-            throw InstallerError("Downloaded file is not a readable WGT archive: \${errorMessage(error)}")
+            throw InstallerError("Downloaded file is not a readable WGT archive: ${errorMessage(error)}")
         }
         if (entries.none { !it.isDirectory && it.name == "config.xml" }) {
             target.delete()
             throw InstallerError("Downloaded archive does not contain config.xml and is not a Samsung TV WGT.")
         }
-        emit("success", "WGT downloaded and package structure verified: \${target.name}")
+        emit("success", "WGT downloaded and package structure verified: ${target.name}")
         return target.absolutePath
     }
 }
