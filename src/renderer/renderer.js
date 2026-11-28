@@ -27,6 +27,17 @@ const lgFields = document.getElementById('lg-fields');
 const lgDevicePicker = document.getElementById('lgDevicePicker');
 const btnDeleteLgDevice = document.getElementById('btn-delete-lg-device');
 const customFields = document.getElementById('custom-fields');
+const universalWgtTools = document.getElementById('universal-wgt-tools');
+const universalWgtToggle = document.getElementById('universalWgt');
+const wgtCatalogSearch = document.getElementById('wgtCatalogSearch');
+const wgtCatalogAssets = document.getElementById('wgtCatalogAssets');
+const wgtRepositoryInput = document.getElementById('wgtRepositoryInput');
+const wgtSavedRepositories = document.getElementById('wgtSavedRepositories');
+const btnSearchWgtCatalog = document.getElementById('btn-search-wgt-catalog');
+const btnDownloadWgt = document.getElementById('btn-download-wgt');
+const btnSaveWgtRepository = document.getElementById('btn-save-wgt-repository');
+const btnLoadWgtRepository = document.getElementById('btn-load-wgt-repository');
+const btnRemoveWgtRepository = document.getElementById('btn-remove-wgt-repository');
 const samsungCertOptions = document.getElementById('samsung-cert-options');
 const autoGenerateCert = document.getElementById('autoGenerateCert');
 const manualCertFields = document.getElementById('manual-cert-fields');
@@ -50,11 +61,14 @@ let actionInProgress = false;
 let lgDevices = [];
 let releaseRequestId = 0;
 let lgDeviceDeleteInProgress = false;
+let wgtCatalogResults = [];
+let wgtRepositories = [];
 
 async function loadInstallerData() {
   const config = await window.installer?.getConfig?.();
   localIps = config?.localIps || [];
   await refreshLgDevices();
+  await refreshWgtRepositories();
   setupInstallerUI();
 }
 
@@ -116,6 +130,123 @@ btnDeleteLgDevice.addEventListener('click', async () => {
   } finally {
     lgDeviceDeleteInProgress = false;
     updateLgDeleteButton();
+  }
+});
+
+async function refreshWgtRepositories(selected = wgtSavedRepositories.value) {
+  if (!window.installer?.getWgtRepositories) return;
+  try {
+    wgtRepositories = await window.installer.getWgtRepositories() || [];
+    wgtSavedRepositories.innerHTML = '';
+    if (!wgtRepositories.length) {
+      wgtSavedRepositories.innerHTML = '<option value="">No saved repositories</option>';
+    } else {
+      wgtRepositories.forEach((repo) => {
+        const option = document.createElement('option');
+        option.value = repo;
+        option.textContent = repo;
+        wgtSavedRepositories.appendChild(option);
+      });
+      wgtSavedRepositories.value = wgtRepositories.includes(selected) ? selected : wgtRepositories[0];
+    }
+  } catch (error) {
+    appendLog(`Unable to load saved WGT repositories: ${error.message || error}`, 'error');
+  }
+}
+
+function renderWgtCatalog(items) {
+  wgtCatalogResults = Array.isArray(items) ? items : [];
+  wgtCatalogAssets.innerHTML = '';
+  if (!wgtCatalogResults.length) {
+    wgtCatalogAssets.innerHTML = '<option value="">No WGT packages found.</option>';
+    wgtCatalogAssets.disabled = true;
+    btnDownloadWgt.disabled = true;
+    return;
+  }
+  wgtCatalogResults.forEach((asset, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = `${asset.repository} · ${asset.tag || asset.release} · ${asset.assetName}`;
+    wgtCatalogAssets.appendChild(option);
+  });
+  wgtCatalogAssets.disabled = false;
+  btnDownloadWgt.disabled = false;
+}
+
+btnSearchWgtCatalog.addEventListener('click', async () => {
+  const query = wgtCatalogSearch.value.trim();
+  if (!query) {
+    appendLog('Enter an app name or keyword to search the WGT catalog.', 'error');
+    return;
+  }
+  btnSearchWgtCatalog.disabled = true;
+  btnSearchWgtCatalog.textContent = 'Searching...';
+  try {
+    const results = await window.installer.searchWgtCatalog(query);
+    renderWgtCatalog(results);
+    appendLog(`WGT catalog search returned ${wgtCatalogResults.length} package(s).`, 'success');
+  } catch (error) {
+    appendLog(`WGT catalog search failed: ${error.message || error}`, 'error');
+  } finally {
+    btnSearchWgtCatalog.disabled = false;
+    btnSearchWgtCatalog.textContent = 'Search';
+  }
+});
+
+btnSaveWgtRepository.addEventListener('click', async () => {
+  const repo = wgtRepositoryInput.value.trim();
+  if (!repo) return;
+  try {
+    await window.installer.addWgtRepository(repo);
+    await refreshWgtRepositories(repo.replace('https://github.com/', '').replace(/\\/$/, ''));
+    appendLog(`Saved WGT repository: ${repo}`, 'success');
+  } catch (error) {
+    appendLog(`Unable to save repository: ${error.message || error}`, 'error');
+  }
+});
+
+btnLoadWgtRepository.addEventListener('click', async () => {
+  const repo = wgtSavedRepositories.value;
+  if (!repo) return;
+  btnLoadWgtRepository.disabled = true;
+  try {
+    const assets = await window.installer.getWgtRepositoryReleases(repo);
+    renderWgtCatalog(assets);
+    appendLog(`Loaded ${assets.length} WGT package(s) from ${repo}.`, 'success');
+  } catch (error) {
+    appendLog(`Unable to load WGT releases from ${repo}: ${error.message || error}`, 'error');
+  } finally {
+    btnLoadWgtRepository.disabled = false;
+  }
+});
+
+btnRemoveWgtRepository.addEventListener('click', async () => {
+  const repo = wgtSavedRepositories.value;
+  if (!repo) return;
+  try {
+    await window.installer.removeWgtRepository(repo);
+    await refreshWgtRepositories();
+    appendLog(`Removed saved repository: ${repo}`, 'info');
+  } catch (error) {
+    appendLog(`Unable to remove repository: ${error.message || error}`, 'error');
+  }
+});
+
+btnDownloadWgt.addEventListener('click', async () => {
+  const asset = wgtCatalogResults[Number(wgtCatalogAssets.value)];
+  if (!asset?.downloadUrl || !asset?.assetName) return;
+  btnDownloadWgt.disabled = true;
+  btnDownloadWgt.textContent = 'Downloading...';
+  try {
+    const path = await window.installer.downloadWgt(asset.downloadUrl, asset.assetName);
+    packagePathInput.value = path;
+    universalWgtToggle.checked = true;
+    appendLog(`WGT ready for installation: ${asset.assetName}`, 'success');
+  } catch (error) {
+    appendLog(`WGT download failed: ${error.message || error}`, 'error');
+  } finally {
+    btnDownloadWgt.disabled = false;
+    btnDownloadWgt.textContent = 'Download selected WGT';
   }
 });
 
@@ -254,6 +385,7 @@ function setupInstallerUI() {
   
   // Custom Tizen options
   samsungCertOptions.classList.toggle('hidden', isSimple || !(isSamsung || isMulti));
+  universalWgtTools.classList.toggle('hidden', !isSamsung || isSimple || !window.installer?.searchWgtCatalog);
   document.getElementById('btn-logs').classList.toggle('hidden', !isSamsung);
 }
 
@@ -404,6 +536,7 @@ async function runAction(action) {
     lgPassphrase,
     packagePath,
     releaseId,
+    universalWgt: targetOs === 'samsung' && universalWgtToggle.checked,
     samsungCert: {
       auto: autoGenerateCert.checked,
       authorPath: authorCertPathInput.value,
