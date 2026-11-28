@@ -408,6 +408,12 @@ autoGenerateCert.addEventListener('change', (e) => {
   setupInstallerUI();
 });
 
+universalWgtToggle.addEventListener('change', () => {
+  document.getElementById('btn-launch').classList.toggle('hidden', universalWgtToggle.checked);
+  document.getElementById('btn-uninstall').classList.toggle('hidden', universalWgtToggle.checked);
+  btnInstall.textContent = universalWgtToggle.checked ? 'Install WGT' : 'Install';
+});
+
 btnBrowseAuthor.addEventListener('click', async () => {
   const file = await window.installer?.selectFile?.();
   if (file) authorCertPathInput.value = file;
