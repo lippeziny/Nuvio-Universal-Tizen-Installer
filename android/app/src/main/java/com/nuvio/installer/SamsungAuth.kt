@@ -91,10 +91,10 @@ button:disabled{opacity:.55;cursor:wait}
 <body>
 <main>
 <div class="brand"><span class="mark"></span>Nuvio Universal Installer</div>
-<div id="status" class="status">\${if (done) "Autorização recebida" else "Aguardando os dados da Samsung"}</div>
-<h1 id="title">\${if (done) "Login Samsung concluído" else "Finalize a autorização Samsung"}</h1>
-<p id="intro">\${if (done) "Os dados foram recebidos. Volte ao aplicativo Nuvio; a criação do certificado continuará nele." else "Depois de entrar na sua conta Samsung, copie o JSON completo da resposta de autorização e cole no campo abaixo."}</p>
-<div id="instructions"\${if (done) " class=\\"hidden\\"" else ""}>
+<div id="status" class="status">${if (done) "Autorização recebida" else "Aguardando os dados da Samsung"}</div>
+<h1 id="title">${if (done) "Login Samsung concluído" else "Finalize a autorização Samsung"}</h1>
+<p id="intro">${if (done) "Os dados foram recebidos. Volte ao aplicativo Nuvio; a criação do certificado continuará nele." else "Depois de entrar na sua conta Samsung, copie o JSON completo da resposta de autorização e cole no campo abaixo."}</p>
+<div id="instructions"${if (done) " class=\\"hidden\\"" else ""}>
 <ol>
 <li>Conclua o login da Samsung na aba aberta.</li>
 <li>Copie todo o JSON de resposta que contém <strong>access_token</strong> e <strong>userId</strong>.</li>
