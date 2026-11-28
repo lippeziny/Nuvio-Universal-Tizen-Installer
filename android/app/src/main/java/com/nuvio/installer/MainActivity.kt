@@ -272,7 +272,7 @@ class MainActivity : ComponentActivity() {
     private suspend fun samsungLogin(): Map<String, String> {
         val server = SamsungAuthServer(::emit)
         val info = server.wait {
-            emit("info", "Opening Samsung login. Complete sign-in in the browser, then return to the installer.")
+            emit("info", "Opening Samsung login. After signing in, copy the complete authorization JSON and paste it into the local callback page.")
             runOnUiThread {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SamsungAuthServer.AUTH_URL)))
