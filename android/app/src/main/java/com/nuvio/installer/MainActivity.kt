@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
     // MARK: Samsung login (shell.openExternal + local server)
 
     private suspend fun samsungLogin(): Map<String, String> {
-        val server = SamsungAuthServer()
+        val server = SamsungAuthServer(::emit)
         val info = server.wait {
             emit("info", "Opening Samsung login. Complete sign-in in the browser, then return to the installer.")
             runOnUiThread {
