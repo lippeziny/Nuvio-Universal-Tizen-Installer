@@ -3,14 +3,18 @@ package com.nuvio.installer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 
 /** waitForSamsungAccessInfo: local callback server on port 4794 receiving the Samsung OAuth redirect. */
-class SamsungAuthServer {
+class SamsungAuthServer(private val emit: Emit = { _, _ -> }) {
     companion object {
+        private const val MAX_HEADER_BYTES = 64 * 1024
+        private const val MAX_BODY_BYTES = 1024 * 1024
+
         const val AUTH_URL = "https://account.samsung.com/mobile/account/check.do?serviceID=v285zxnl3h&actionID=StartOAuth2&accessToken=Y&redirect_uri=http://localhost:4794/signin/callback"
 
         fun query(s: String): Map<String, String> {
@@ -102,40 +106,147 @@ p { margin: 20px 0 0; color: var(--muted); font-size: 17px; line-height: 1.6; }
         }
     }
 
-    private fun handle(socket: Socket) = socket.use {
-        socket.soTimeout = 15_000
-        val input = socket.getInputStream()
-        val data = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        var headerEnd = -1
-        var length = 0
-        while (true) {
-            val n = try { input.read(buf) } catch (_: Exception) { -1 }
-            if (n < 0) break
-            data.write(buf, 0, n)
-            val text = data.toString("ISO-8859-1")
-            if (headerEnd < 0) {
-                headerEnd = text.indexOf("\r\n\r\n")
-                if (headerEnd >= 0) length = text.substring(0, headerEnd).firstGroup("""content-length:\s*(\d+)""")?.toIntOrNull() ?: 0
+    /**
+     * Read an HTTP header block without consuming bytes from the request body.
+     * Samsung's callback is a form POST; browsers may frame it with either
+     * Content-Length or Transfer-Encoding: chunked.
+     */
+    private fun readHeaderBlock(input: java.io.InputStream): ByteArray? {
+        val out = ByteArrayOutputStream()
+        var state = 0
+        while (out.size() < MAX_HEADER_BYTES) {
+            val b = input.read()
+            if (b < 0) return if (out.size() == 0) null else throw EOFException("Incomplete HTTP headers")
+            out.write(b)
+            state = when (state) {
+                0 -> if (b == 13) 1 else 0
+                1 -> when (b) { 10 -> 2; 13 -> 1; else -> 0 }
+                2 -> if (b == 13) 3 else 0
+                3 -> when (b) { 10 -> 4; 13 -> 1; else -> 0 }
+                else -> 4
             }
-            if (headerEnd >= 0 && data.size() >= headerEnd + 4 + length) break
+            if (state == 4) return out.toByteArray()
         }
-        if (headerEnd < 0) return@use
-        val raw = data.toByteArray()
-        val head = String(raw, 0, headerEnd, Charsets.UTF_8)
-        val body = String(raw, headerEnd + 4, minOf(length, raw.size - headerEnd - 4), Charsets.UTF_8)
-        val first = head.lines2().firstOrNull().orEmpty().split(' ')
-        val method = first.getOrElse(0) { "GET" }
-        val target = first.getOrElse(1) { "/" }
-        val info = extract(target, if (method == "POST") body else "")
-        val ok = hasAccessInfo(info)
-        val html = page(ok || result.isCompleted).toByteArray()
-        val status = if (method == "POST" && !ok) "400 Bad Request" else "200 OK"
-        socket.getOutputStream().apply {
-            write("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(html)
-            flush()
+        throw InstallerError("Samsung callback sent oversized HTTP headers.")
+    }
+
+    private fun readExactly(input: java.io.InputStream, count: Int): ByteArray {
+        if (count < 0 || count > MAX_BODY_BYTES) throw InstallerError("Samsung callback body is too large.")
+        val out = ByteArrayOutputStream(count)
+        val buffer = ByteArray(minOf(8192, maxOf(1, count)))
+        while (out.size() < count) {
+            val n = input.read(buffer, 0, minOf(buffer.size, count - out.size()))
+            if (n < 0) throw EOFException("Incomplete Samsung callback body")
+            if (n > 0) out.write(buffer, 0, n)
         }
-        if (ok && info != null) result.complete(info)
+        return out.toByteArray()
+    }
+
+    private fun readCrlfLine(input: java.io.InputStream, maxBytes: Int = 8192): String {
+        val out = ByteArrayOutputStream()
+        var previous = -1
+        while (out.size() <= maxBytes) {
+            val b = input.read()
+            if (b < 0) throw EOFException("Incomplete chunked Samsung callback body")
+            if (previous == 13 && b == 10) {
+                return String(out.toByteArray(), Charsets.US_ASCII)
+            }
+            if (previous >= 0) out.write(previous)
+            previous = b
+        }
+        throw InstallerError("Samsung callback contains an oversized HTTP line.")
+    }
+
+    private fun readChunkedBody(input: java.io.InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val line = readCrlfLine(input)
+            val sizeText = line.substringBefore(';').trim()
+            val size = sizeText.toLongOrNull(16)
+                ?: throw InstallerError("Samsung callback sent an invalid chunk size.")
+            if (size == 0L) {
+                // Consume optional trailer headers and their terminating blank line.
+                while (readCrlfLine(input).isNotEmpty()) { /* trailers are not used */ }
+                break
+            }
+            if (size > (MAX_BODY_BYTES - out.size()).toLong()) {
+                throw InstallerError("Samsung callback body is too large.")
+            }
+            out.write(readExactly(input, size.toInt()))
+            if (input.read() != 13 || input.read() != 10) {
+                throw InstallerError("Samsung callback sent an invalid chunk terminator.")
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun handle(socket: Socket) {
+        try {
+            socket.use { client ->
+                client.soTimeout = 15_000
+                val input = client.getInputStream()
+                val headerBytes = readHeaderBlock(input) ?: return@use
+                val headerText = String(headerBytes, 0, headerBytes.size - 4, Charsets.ISO_8859_1)
+                val lines = headerText.split("\r\n")
+                val requestLine = lines.firstOrNull().orEmpty().split(' ', limit = 3)
+                val method = requestLine.getOrElse(0) { "GET" }.uppercase()
+                val target = requestLine.getOrElse(1) { "/" }
+                val headers = LinkedHashMap<String, String>()
+                for (line in lines.drop(1)) {
+                    val colon = line.indexOf(':')
+                    if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+                }
+
+                if (headers["expect"].orEmpty().contains("100-continue", ignoreCase = true)) {
+                    client.getOutputStream().apply {
+                        write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                        flush()
+                    }
+                }
+
+                val transferEncoding = headers["transfer-encoding"].orEmpty()
+                val bodyBytes = when {
+                    transferEncoding.split(',').any { it.trim().equals("chunked", ignoreCase = true) } ->
+                        readChunkedBody(input)
+                    else -> {
+                        val length = headers["content-length"]?.toLongOrNull() ?: 0L
+                        if (length > MAX_BODY_BYTES) throw InstallerError("Samsung callback body is too large.")
+                        readExactly(input, length.toInt())
+                    }
+                }
+                val body = String(bodyBytes, Charsets.UTF_8)
+                val info = extract(target, if (method != "GET") body else "")
+                val ok = hasAccessInfo(info)
+                val path = target.substringBefore('?').substringBefore('#')
+                val framing = if (transferEncoding.isNotBlank()) transferEncoding else "content-length"
+                emit(
+                    if (ok) "success" else "info",
+                    "Samsung callback received: " + method + " " + path + " (" + bodyBytes.size +
+                        " bytes, " + framing + ", content-type=" +
+                        headers["content-type"].orEmpty().ifEmpty { "unspecified" } + ")."
+                )
+                if (!ok && method != "GET") {
+                    emit("warning", "Samsung callback arrived, but its response did not contain a recognized access token.")
+                }
+
+                val html = page(ok || result.isCompleted).toByteArray(Charsets.UTF_8)
+                val status = if (method != "GET" && !ok) "400 Bad Request" else "200 OK"
+                client.getOutputStream().apply {
+                    write(
+                        ("HTTP/1.1 " + status + "\r\n" +
+                            "Content-Type: text/html; charset=utf-8\r\n" +
+                            "Content-Length: " + html.size + "\r\n" +
+                            "Cache-Control: no-store\r\n" +
+                            "X-Content-Type-Options: nosniff\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                    )
+                    write(html)
+                    flush()
+                }
+                if (ok && info != null) result.complete(info)
+            }
+        } catch (error: Exception) {
+            emit("warning", "Could not process Samsung callback: " + errorMessage(error))
+        }
     }
 }
