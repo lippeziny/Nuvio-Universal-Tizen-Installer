@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nuvio TV Installer</title>
+  <title>Nuvio Universal Tizen Installer</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -136,6 +136,54 @@
                 <div class="file-selector">
                   <input type="text" id="packagePath" placeholder="Select .wgt or .ipk" readonly />
                   <button type="button" id="btn-browse">Browse</button>
+                </div>
+              </div>
+
+              <!-- Universal third-party Samsung WGT installer and GitHub catalog -->
+              <div id="universal-wgt-tools" class="hidden" style="margin-top: 14px;">
+                <div class="form-group checkbox-group" style="flex-direction: row; align-items: center; gap: 12px; margin-bottom: 12px;">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="universalWgt" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <label for="universalWgt" style="margin: 0; cursor: pointer; color: var(--text-primary); font-size: 14px;">Universal WGT mode (third-party Tizen apps)</label>
+                </div>
+                <p class="field-help" style="margin-bottom: 16px;">Installs compatible third-party .wgt packages. Nuvio-specific service checks are skipped; Samsung signing and TV compatibility checks remain active.</p>
+
+                <div class="form-group">
+                  <label for="wgtCatalogSearch">Search GitHub WGT catalog</label>
+                  <div style="display:flex; gap:8px;">
+                    <input type="text" id="wgtCatalogSearch" placeholder="Search apps, e.g. media player" autocomplete="off" style="flex:1; min-width:0;" />
+                    <button type="button" class="secondary" id="btn-search-wgt-catalog">Search</button>
+                  </div>
+                  <p class="field-help">Searches public GitHub repositories and their releases for .wgt assets.</p>
+                </div>
+
+                <div class="form-group">
+                  <label for="wgtCatalogAssets">Available WGT packages</label>
+                  <select id="wgtCatalogAssets" disabled>
+                    <option value="">Search the catalog or load a saved repository.</option>
+                  </select>
+                  <button type="button" class="secondary" id="btn-download-wgt" disabled>Download selected WGT</button>
+                </div>
+
+                <div class="form-group">
+                  <label for="wgtRepositoryInput">Save a GitHub repository</label>
+                  <div style="display:flex; gap:8px;">
+                    <input type="text" id="wgtRepositoryInput" placeholder="owner/repository" autocomplete="off" style="flex:1; min-width:0;" />
+                    <button type="button" class="secondary" id="btn-save-wgt-repository">Save</button>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="wgtSavedRepositories">Saved repositories</label>
+                  <div style="display:flex; gap:8px;">
+                    <select id="wgtSavedRepositories" style="flex:1; min-width:0;">
+                      <option value="">No saved repositories</option>
+                    </select>
+                    <button type="button" class="secondary" id="btn-load-wgt-repository">Load</button>
+                    <button type="button" class="danger" id="btn-remove-wgt-repository" title="Remove saved repository">×</button>
+                  </div>
                 </div>
               </div>
 
