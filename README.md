@@ -46,6 +46,28 @@ The installer reads the release configuration from `installer.config.json`, down
 - `Launch`
 - `Uninstall`
 
+## Universal Samsung WGT mode (Android)
+
+The Android build also includes an advanced third-party WGT installer for Samsung Tizen TVs:
+
+- Select a local `.wgt` package from Android storage.
+- Search public GitHub repositories for releases that publish `.wgt` assets.
+- Save GitHub repositories and load their available WGT releases later.
+- Download a selected release asset directly into the app's package storage.
+- Sign the package with the Samsung developer identity associated with the target TV DUID.
+- Check the package's `config.xml`, package ID, application ID, version and declared minimum Tizen version before installation.
+- Install through the Samsung Developer Mode connection and verify the resulting app ID on the TV.
+
+Enable **Universal WGT mode** in the Samsung custom-installation screen to install third-party apps. This mode skips only Nuvio's private EngineFS/PluginService package-layout requirements; it does not bypass Samsung package signing, TV compatibility or Developer Mode requirements. TPK packages are intentionally not supported by this fork.
+
+For Samsung installation, enable Developer Mode on the TV, set **Host PC IP** to the phone's local IP address, and restart the TV. A valid Samsung signing identity is still required. The installer can create one through Samsung account authorization or use certificate files supplied by the user. Keep the author certificate backed up: updates must be signed with the same author identity.
+
+The GitHub catalog searches public repository metadata and release assets. It does not guarantee that third-party apps are safe, maintained, compatible with every TV model, or authorized for redistribution. Review each package and its source before installing.
+
+### Android GitHub Actions build
+
+Every push to `main`, pull request, or manual workflow dispatch runs the Android test build. The workflow uploads a Debug-signed APK as a downloadable Actions artifact. It does not need private signing secrets.
+
 ## Supported TVs
 
 - **Samsung Tizen 4+** — 2018 and newer; standalone WGT installation through Developer Mode; EngineFS/P2P starts at Tizen 5, and executable plugins are supported from Tizen 6. 2016 and 2017 sets run older web engines (Tizen 2.4 WebKit, Tizen 3.0 Chromium 47) and are below the supported baseline, so the standalone app cannot run there.
