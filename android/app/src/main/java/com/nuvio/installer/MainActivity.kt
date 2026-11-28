@@ -207,6 +207,12 @@ class MainActivity : ComponentActivity() {
             true
         }
         "selectFile" -> selectFile()
+        "getWgtRepositories" -> WgtCatalog.repositories()
+        "addWgtRepository" -> WgtCatalog.addRepository(args.firstOrNull().str())
+        "removeWgtRepository" -> WgtCatalog.removeRepository(args.firstOrNull().str())
+        "searchWgtCatalog" -> WgtCatalog.search(args.firstOrNull().str())
+        "getWgtRepositoryReleases" -> WgtCatalog.releases(args.firstOrNull().str())
+        "downloadWgt" -> WgtCatalog.download(::emit, args.getOrNull(0).str(), args.getOrNull(1).str())
         else -> throw InstallerError("Unknown method $method")
     }
 
