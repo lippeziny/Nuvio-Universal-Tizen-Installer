@@ -42,6 +42,12 @@
     startSamsungLogs: (ip) => call("startSamsungLogs", ip),
     saveText: (text, defaultName) => call("saveText", text, defaultName),
     copyText: (text) => call("copyText", text),
-    selectFile: () => call("selectFile")
+    selectFile: () => call("selectFile"),
+    getWgtRepositories: () => call("getWgtRepositories"),
+    addWgtRepository: (repo) => call("addWgtRepository", repo),
+    removeWgtRepository: (repo) => call("removeWgtRepository", repo),
+    searchWgtCatalog: (query) => call("searchWgtCatalog", query),
+    getWgtRepositoryReleases: (repo) => call("getWgtRepositoryReleases", repo),
+    downloadWgt: (url, name) => call("downloadWgt", url, name)
   };
 })();
