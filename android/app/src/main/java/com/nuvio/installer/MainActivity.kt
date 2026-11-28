@@ -16,7 +16,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -269,17 +273,58 @@ class MainActivity : ComponentActivity() {
 
     // MARK: Samsung login (shell.openExternal + local server)
 
+    private fun showSamsungAuthDialog() {
+        val authUrl = SamsungAuthServer.AUTH_URL
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (20 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding / 2, padding, 0)
+        }
+        content.addView(TextView(this).apply {
+            text = "Confira ou copie o endereço antes de continuar. Depois toque em Abrir navegador para iniciar o login Samsung."
+            textSize = 14f
+        })
+        content.addView(TextView(this).apply {
+            text = authUrl
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, (12 * resources.displayMetrics.density).toInt())
+        })
+        content.addView(Button(this).apply {
+            text = "Copiar endereço"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Endereço de autenticação Samsung", authUrl))
+                Toast.makeText(this@MainActivity, "Endereço copiado.", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Login Samsung")
+            .setView(content)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Abrir navegador", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                    emit("info", "Samsung login page opened in the browser.")
+                    dialog.dismiss()
+                } catch (_: android.content.ActivityNotFoundException) {
+                    emit("error", "Nenhum navegador foi encontrado. Copie o endereço e abra-o manualmente.")
+                    Toast.makeText(this, "Nenhum navegador disponível.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private suspend fun samsungLogin(): Map<String, String> {
         val server = SamsungAuthServer(::emit)
         val info = server.wait {
-            emit("info", "Opening Samsung login. After signing in, copy the complete authorization JSON and paste it into the local callback page.")
-            runOnUiThread {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SamsungAuthServer.AUTH_URL)))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    emit("error", "No browser is installed. Open this address on this device to sign in: ${SamsungAuthServer.AUTH_URL}")
-                }
-            }
+            emit("info", "Aguardando o login Samsung. Copie o endereço exibido pelo Nuvio se precisar abrir a página manualmente.")
+            runOnUiThread { showSamsungAuthDialog() }
         }
         // Back to the installer once the browser handed over the authorization.
         withContext(Dispatchers.Main) {
