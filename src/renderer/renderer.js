@@ -198,7 +198,7 @@ btnSaveWgtRepository.addEventListener('click', async () => {
   if (!repo) return;
   try {
     await window.installer.addWgtRepository(repo);
-    await refreshWgtRepositories(repo.replace('https://github.com/', '').replace(/\\/$/, ''));
+    await refreshWgtRepositories(repo.replace('https://github.com/', '').replace(/\/$/, ''));
     appendLog(`Saved WGT repository: ${repo}`, 'success');
   } catch (error) {
     appendLog(`Unable to save repository: ${error.message || error}`, 'error');
