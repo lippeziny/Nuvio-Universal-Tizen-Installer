@@ -241,6 +241,7 @@ btnDownloadWgt.addEventListener('click', async () => {
     const path = await window.installer.downloadWgt(asset.downloadUrl, asset.assetName);
     packagePathInput.value = path;
     universalWgtToggle.checked = true;
+    universalWgtToggle.dispatchEvent(new Event('change'));
     appendLog(`WGT ready for installation: ${asset.assetName}`, 'success');
   } catch (error) {
     appendLog(`WGT download failed: ${error.message || error}`, 'error');
@@ -443,7 +444,7 @@ function setActionInProgress(inProgress, action = 'install') {
   const loadingLabel = action === 'uninstall' ? 'Uninstalling...' : action === 'launch' ? 'Launching...' : 'Installing...';
   btnInstall.innerHTML = inProgress
     ? `<span class="button-spinner" aria-hidden="true"></span><span>${loadingLabel}</span>`
-    : 'Install';
+    : (universalWgtToggle.checked ? 'Install WGT' : 'Install');
 }
 
 window.installer?.onLog((payload) => {
